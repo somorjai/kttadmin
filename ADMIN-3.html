@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KTT – Admin felület</title>
+<style>
+:root{font-family:Segoe UI,Arial,sans-serif;color:#17354d;background:#edf4f5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh}
+button,input,select,textarea{font:inherit}button{cursor:pointer;border:0;border-radius:14px;padding:14px 22px;font-weight:650;background:#176681;color:white}
+button:hover{filter:brightness(1.08)}.secondary{background:#fff;color:#195a72;border:1px solid #aac3cc}.danger{background:#a83737;padding:9px 14px}.gold{background:#b77318}
+button:disabled{background:#9db4bd;cursor:not-allowed}
+header{text-align:center;padding:28px 20px 12px}h1{font-size:clamp(24px,4vw,38px);margin:8px 0}h2{margin-top:0}
+header p{margin:8px;color:#36556b}.badge{display:inline-block;letter-spacing:3px;font-weight:800;color:#196680}
+main{max-width:1000px;margin:auto;padding:20px;min-height:65vh}
+.panel{background:#ffffffeb;border:1px solid #d3e1e5;border-radius:22px;padding:22px;box-shadow:0 12px 35px #193f5010;margin-bottom:18px}
+.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:12px 0}.toolbar>*{flex:1;min-width:150px}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input,select{width:100%;padding:11px;border:1px solid #adc3cc;border-radius:10px;background:#fff;color:#17354d}
+.note{font-size:13px;line-height:1.6;color:#456174}
+.tag{display:inline-block;background:#e3eef2;color:#195a72;border-radius:12px;padding:2px 10px;font-size:12px;margin-right:6px}
+.doc{padding:12px 0;border-bottom:1px solid #dce6ea;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.doc h3{margin:0 0 5px;overflow-wrap:anywhere;font-size:16px}.doc p{margin:0;font-size:13px;color:#516d7d}
+.actions{display:flex;gap:8px}.actions button{padding:8px 13px}
+.empty{text-align:center;padding:24px;color:#526f7e}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#173e50;color:#fff;padding:14px 20px;border-radius:12px;z-index:10;max-width:92vw}
+[hidden]{display:none!important}
+fieldset{border:1px solid #c4d6dd;border-radius:14px;margin:10px 0;padding:10px 14px}fieldset legend{font-weight:700;padding:0 8px;color:#195a72}
+footer{text-align:center;font-size:12px;color:#476476;padding:12px 20px 20px}
+@media(max-width:600px){main{padding:12px}.panel{padding:14px}}
+</style></head><body>
+<header><div class="badge">KTT</div><h1>Adminisztráció</h1><p>Dokumentum feltöltés, rendszerezés és anyagkonvertálás.</p></header>
+<main>
+<section class="panel">
+<div class="toolbar" style="margin-top:0">
+<button onclick="openUpload()">Dokumentum feltöltés</button>
+<button class="gold" onclick="document.getElementById('conv').scrollIntoView({behavior:'smooth'})">Anyagkonvertáló</button>
+<button class="secondary" onclick="seedDemo()">Demó tartalom feltöltése (5–12. évfolyam)</button>
+<button class="secondary" onclick="exportDb()">Tár mentése (JSON)</button>
+<button class="secondary" onclick="document.getElementById('importFile').click()">Tár visszatöltése</button>
+<input type="file" id="importFile" accept=".json" hidden>
+</div>
+</section>
+<section class="panel">
+<h2>Dokumentumtár</h2>
+<fieldset><legend>Szűrés</legend>
+<div class="toolbar" style="margin:6px 0">
+<select id="fGrade" onchange="renderLibrary()"><option value="">Minden évfolyam</option></select>
+<select id="fSubject" onchange="renderLibrary()"><option value="">Minden tantárgy</option></select>
+<select id="fTopic" onchange="renderLibrary()"><option value="">Minden témakör</option></select>
+<button class="secondary" onclick="clearFilters()">Szűrők törlése</button>
+</div>
+</fieldset>
+<div class="toolbar"><input id="search" placeholder="Keresés cím alapján…" oninput="renderLibrary()"></div>
+<p id="count" class="note"></p>
+<div id="allDocs"></div>
+</section>
+<section class="panel" id="conv">
+<h2>Anyagkonvertáló</h2>
+<p class="note">A konvertáló <b>helyben, az Admin gépen</b> alakítja át az anyagokat <b>UTF-8 kódolású .txt</b>-re (magyar ékezetekkel helyesen), és menti a dokumentumtárba.</p>
+<p class="note"><b>Támogatott formátumok:</b> .txt, .md, .csv, .html (közvetlen), <b>.pptx</b> (PowerPoint, diánként), <b>.docx</b> (Word), <b>.pdf</b> (szöveges PDF, legjobb próbálkozás). A <b>.doc, .jpeg/.jpg (kép)</b> fájlokhoz OCR/külön program szükséges – ezeket előbb alakítsd át.</p>
+<div class="toolbar"><input type="file" id="convFiles" multiple accept=".txt,.md,.csv,.html,.htm,.pptx,.docx,.pdf">
+<button onclick="convertFiles()">Konvertálás UTF-8 .txt-re és mentés</button></div>
+<p id="convResult" class="note"></p>
+</section>
+</main>
+<dialog id="uploadDialog"><form id="uploadForm">
+<h2>Dokumentum feltöltés</h2>
+<p class="note">A fájlok a kiválasztott évfolyam, tantárgy és témakör alá kerülnek. Több fájl is kijelölhető.</p>
+<label for="files">Dokumentumok</label>
+<input type="file" id="files" multiple required>
+<label for="grade">Évfolyam</label>
+<select id="grade" required></select>
+<label for="subject">Tantárgy</label>
+<input id="subject" list="subjectList" placeholder="Válassz vagy írj be új tantárgyat" required maxlength="100">
+<datalist id="subjectList"></datalist>
+<label for="topic">Témakör</label>
+<input id="topic" list="topicList" placeholder="Válassz vagy írj be új témakört" maxlength="100">
+<datalist id="topicList"></datalist>
+<p class="note">A fájlok nem kerülnek szerverre. Őrizd meg az eredeti dokumentumokat is!</p>
+<div class="toolbar"><button type="submit" id="saveBtn">Mentés a dokumentumtárba</button>
+<button type="button" class="secondary" onclick="document.getElementById('uploadDialog').close()">Mégse</button></div>
+</form></dialog>
+<div id="toast" role="status" hidden></div>
+<footer>KTT Admin – különálló, helyi kezelőfelület. Ez a fájl ne legyen a kliensgépeken elérhető.</footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db,docs=[],toastTimer;
+function notify(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5000)}
+const ready=new Promise((res,rej)=>{const r=indexedDB.open('KTT_Karolina_Dokumentumtar',1);
+r.onupgradeneeded=e=>{const d=e.target.result;if(!d.objectStoreNames.contains('documents'))d.createObjectStore('documents',{keyPath:'id',autoIncrement:true})};
+r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
+async function load(){await ready;docs=await new Promise((res,rej)=>{const r=db.transaction('documents').objectStore('documents').getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});docs.sort((a,b)=>b.created-a.created)}
+function size(n){return n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB'}
+function uniq(a){return [...new Set(a)].sort((x,y)=>x.localeCompare(y,'hu',{numeric:true}))}
+function renderDocs(items){
+  $('allDocs').innerHTML=items.length?items.map(d=>'<article class="doc"><div><h3>'+esc(d.name)+'</h3><p><span class="tag">'+esc(d.grade||'—')+'</span><span class="tag">'+esc(d.subject)+'</span>'+(d.topic?'<span class="tag">'+esc(d.topic)+'</span>':'')+'<span class="tag">'+size(d.size)+'</span></p></div><div class="actions"><button data-open="'+d.id+'">Megnyitás</button><button class="secondary" data-download="'+d.id+'">Letöltés</button><button class="danger" data-delete="'+d.id+'">Törlés</button></div></article>').join(''):'<p class="empty">Nincs megjeleníthető dokumentum.</p>';
+  $('allDocs').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openDoc(+b.dataset.open,false));
+  $('allDocs').querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>openDoc(+b.dataset.download,true));
+  $('allDocs').querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>removeDoc(+b.dataset.delete));
+}
+function openDoc(id,dl){const d=docs.find(x=>x.id===id);if(!d)return;const url=URL.createObjectURL(d.blob);const a=document.createElement('a');a.href=url;if(dl)a.download=d.name;else{a.target='_blank';a.rel='noopener'}document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+function fillSelect(id,vals,label){
+  const el=$(id);const cur=el.value;
+  el.innerHTML='<option value="">'+label+'</option>'+vals.map(v=>'<option>'+esc(v)+'</option>').join('');
+  el.value=cur;
+}
+function renderLibrary(){
+  fillSelect('fGrade',uniq(docs.map(d=>d.grade).filter(Boolean)),'Minden évfolyam');
+  fillSelect('fSubject',uniq(docs.map(d=>d.subject).filter(Boolean)),'Minden tantárgy');
+  fillSelect('fTopic',uniq(docs.map(d=>d.topic).filter(Boolean)),'Minden témakör');
+  const q=$('search').value.toLocaleLowerCase('hu');
+  const g=$('fGrade').value,s=$('fSubject').value,t=$('fTopic').value;
+  const items=docs.filter(d=>d.name.toLocaleLowerCase('hu').includes(q)
+    &&(!g||d.grade===g)&&(!s||d.subject===s)&&(!t||d.topic===t));
+  $('count').textContent=items.length+' megjelenített dokumentum / összesen '+docs.length;
+  renderDocs(items);
+}
+function clearFilters(){
+  $('fGrade').value='';$('fSubject').value='';$('fTopic').value='';$('search').value='';
+  renderLibrary();
+}
+async function removeDoc(id){
+  const d=docs.find(x=>x.id===id);if(!d)return;
+  if(!confirm('Biztosan törlöd?\n'+d.name))return;
+  await new Promise((res,rej)=>{const t=db.transaction('documents','readwrite');t.objectStore('documents').delete(id);t.oncomplete=res;t.onerror=()=>rej(t.error)});
+  await load();renderLibrary();notify('Dokumentum törölve.');
+}
+async function saveDoc(name,subject,grade,topic,blob){
+  await new Promise((res,rej)=>{const t=db.transaction('documents','readwrite');t.objectStore('documents').add({name,subject,grade,topic,size:blob.size,blob,created:Date.now()});t.oncomplete=res;t.onerror=()=>rej(t.error)});
+}
+
+const DEMO_GRADES=['5. évfolyam','6. évfolyam','7. évfolyam','8. évfolyam','9. évfolyam','10. évfolyam','11. évfolyam','12. évfolyam'];
+const DEMO_SUBJECTS=['Történelem','Magyar irodalom','Magyar nyelv','Matematika','Olasz nyelv','Francia nyelv','Német nyelv','Biológia'];
+const DEMO_TOPICS={
+'Történelem':['Őskor és ókor','Középkor','Újkor'],
+'Magyar irodalom':['Petőfi Sándor élete és költészete','Arany János balladái','A modern líra kezdetei'],
+'Magyar nyelv':['Szófajok','Mondattan – egyszerű mondat','Hangtan és helyesírás'],
+'Matematika':['Számelmélet','Geometriai alakzatok','Egyenletek, egyenlőtlenségek'],
+'Olasz nyelv':['Bevezetés – udvariassági kifejezések','Ételek, étkezés','Utazás és irányok'],
+'Francia nyelv':['Bemutatkozás','Család és lakás','Időjárás és ruházat'],
+'Német nyelv':['Sich vorstellen','Schule und Alltag','Freizeit und Hobbys'],
+'Biológia':['A bőr feladatai','A bioszféra evolúciója','Az emberi test felépítése']};
+function demoText(subject,grade,topic){
+  return 'Demó anyag – '+subject+' – '+grade+' – '+topic+'.\n'+
+  'Ez egy példadokumentum, amely a '+grade+' '+subject+' tantárgy "'+topic+'" témaköréhez készült.\n'+
+  'A '+topic+' témakör főbb fogalmai közé tartozik az alapfogalom, a összefüggés és a példa.\n'+
+  'A témakör tanulása során a diák megismeri a legfontosabb definíciókat, összefüggéseket és példákat.\n'+
+  'Összefüggés: a '+topic+' témakör kapcsolódik a '+subject+' más témaköreihez, ezért érdemes azokat is átnézni.\n'+
+  'Javaslat: a téma elsajátítása után oldj meg feladatokat, és kérdezd vissza a kulcsfogalmakat.';
+}
+async function seedDemo(){
+  if(!confirm('Demó tartalom feltöltése?'))return;
+  let n=0;
+  for(const g of DEMO_GRADES)for(const s of DEMO_SUBJECTS)for(const t of (DEMO_TOPICS[s]||[])){
+    const name='Demó_'+s.replace(/\s+/g,'_')+'_'+t.replace(/\s+/g,'_')+'_'+g.split('.')[0]+'.txt';
+    await saveDoc(name,s,g,t,new Blob([demoText(s,g,t)],{type:'text/plain;charset=utf-8'}));
+    n++;
+  }
+  await load();renderLibrary();
+  notify(n+' demó dokumentum feltöltve (UTF-8).');
+}
+// ---------- Konvertálók (böngészőben, UTF-8 kimenet) ----------
+async function inflateRaw(bytes){
+  const ds=new DecompressionStream('deflate-raw');
+  const stream=new Blob([bytes]).stream().pipeThrough(ds);
+  const buf=await new Response(stream).arrayBuffer();
+  return new Uint8Array(buf);
+}
+async function zipExtract(file,wantNames){
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  const dv=new DataView(bytes.buffer);
+  let cdOff=-1;
+  for(let i=bytes.length-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){cdOff=i;break}}
+  if(cdOff<0)throw new Error('Nem ZIP fájl');
+  const count=dv.getUint16(cdOff+10,true);
+  let off=dv.getUint32(cdOff+16,true);
+  const files={};
+  for(let i=0;i<count;i++){
+    if(dv.getUint32(off,true)!==0x02014b50)break;
+    const method=dv.getUint16(off+10,true);
+    const compSize=dv.getUint32(off+20,true);
+    const nameLen=dv.getUint16(off+28,true);
+    const extraLen=dv.getUint16(off+30,true);
+    const commLen=dv.getUint16(off+32,true);
+    const lho=dv.getUint32(off+42,true);
+    const name=new TextDecoder().decode(bytes.subarray(off+46,off+46+nameLen));
+    if(wantNames.test(name)){
+      const lNameLen=dv.getUint16(lho+26,true),lExtraLen=dv.getUint16(lho+28,true);
+      const dataStart=lho+30+lNameLen+lExtraLen;
+      const data=bytes.subarray(dataStart,dataStart+compSize);
+      files[name]=method===0?data:await inflateRaw(data);
+    }
+    off+=46+nameLen+extraLen+commLen;
+  }
+  return files;
+}
+function xmlText(xml){
+  return xml.replace(/<a:p\b[^>]*>/g,'\n').replace(/<w:p\b[^>]*>/g,'\n')
+    .replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>')
+    .replace(/&quot;/g,'"').replace(/&#(\d+);/g,(m,d)=>String.fromCharCode(d))
+    .replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+}
+async function convertPptx(file){
+  const files=await zipExtract(file,/ppt\/(slides\/slide\d+\.xml)$/);
+  const nums=Object.keys(files).map(n=>parseInt(n.match(/\d+/)[0])).sort((a,b)=>a-b);
+  const parts=[];
+  for(const n of nums){
+    const key='ppt/slides/slide'+n+'.xml';
+    const t=xmlText(new TextDecoder('utf-8').decode(files[key]));
+    if(t)parts.push('--- '+n+'. dia ---\n'+t);
+  }
+  return parts.join('\n\n');
+}
+async function convertDocx(file){
+  const files=await zipExtract(file,/word\/document\.xml$/);
+  if(!files['word/document.xml'])throw new Error('Nem Word fájl');
+  return xmlText(new TextDecoder('utf-8').decode(files['word/document.xml']));
+}
+async function convertPdf(file){
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  const latin1=new TextDecoder('latin1').decode(bytes);
+  const parts=[];
+  const re=/stream\r?\n([\s\S]*?)endstream/g;let m;
+  while((m=re.exec(latin1))!==null){
+    let raw=m[1];
+    let text='';
+    try{
+      const bin=new Uint8Array(raw.length);
+      for(let i=0;i<raw.length;i++)bin[i]=raw.charCodeAt(i)&0xff;
+      const ds=new DecompressionStream('deflate');
+      const buf=await new Response(new Blob([bin]).stream().pipeThrough(ds)).arrayBuffer();
+      text=new TextDecoder('latin1').decode(buf);
+    }catch(e){text=raw}
+    const chunks=[];
+    const tre=/\((?:\\.|[^()\\])*\)\s*Tj|\[(?:[^\]]*)\]\s*TJ/g;let tm;
+    while((tm=tre.exec(text))!==null){
+      const seg=tm[0];
+      const strs=seg.match(/\((?:\\.|[^()\\])*\)/g)||[];
+      let line='';
+      for(const s of strs){
+        line+=s.slice(1,-1).replace(/\\([()\\])/g,'$1').replace(/\\(\d{3})/g,(x,o)=>String.fromCharCode(parseInt(o,8)));
+      }
+      if(line.trim())chunks.push(line);
+    }
+    if(chunks.length)parts.push(chunks.join('\n'));
+  }
+  return parts.join('\n\n').replace(/\n{3,}/g,'\n\n').trim();
+}
+
+function openUpload(){
+  $('uploadForm').reset();
+  $('subjectList').innerHTML=uniq([...DEMO_SUBJECTS,...docs.map(d=>d.subject)]).map(s=>'<option value="'+esc(s)+'"></option>').join('');
+  let dt=[];for(const k in DEMO_TOPICS)dt.push(...DEMO_TOPICS[k]);
+  $('topicList').innerHTML=uniq([...dt,...docs.filter(d=>d.topic).map(d=>d.topic)]).map(s=>'<option value="'+esc(s)+'"></option>').join('');
+  $('grade').innerHTML='<option value="">Válassz évfolyamot…</option>'+DEMO_GRADES.map(g=>'<option>'+esc(g)+'</option>').join('')+'<option>Egyéb / vegyes</option>';
+  $('uploadDialog').showModal();
+}
+$('uploadForm').onsubmit=async e=>{
+  e.preventDefault();
+  const files=Array.from($('files').files),subject=$('subject').value.trim(),grade=$('grade').value,topic=$('topic').value.trim();
+  if(!files.length||!subject||!grade){notify('Fájl, tantárgy és évfolyam megadása kötelező!');return}
+  const btn=$('saveBtn');btn.disabled=true;btn.textContent='Mentés…';
+  try{
+    for(const f of files)await saveDoc(f.name,subject,grade,topic,f);
+    await load();$('uploadDialog').close();renderLibrary();
+    notify(files.length+' dokumentum elmentve.');
+  }catch(err){notify('Nem sikerült menteni – a tárhely megtelhetett.')}
+  finally{btn.disabled=false;btn.textContent='Mentés a dokumentumtárba'}
+};
+async function convertFiles(){
+  const files=Array.from($('convFiles').files);
+  if(!files.length){notify('Válassz ki fájlokat!');return}
+  const subject=prompt('Melyik tantárgyhoz tartoznak?','');if(!subject)return;
+  const grade=prompt('Melyik évfolyam? (pl. 7. évfolyam)','');if(!grade)return;
+  const topic=prompt('Melyik témakör? (hagyható üresen)','')||'';
+  let ok=0,fail=0;const errors=[];
+  for(const f of files){
+    const ext=(f.name.match(/\.[^.]+$/)||[''])[0].toLowerCase();
+    try{
+      let text='';
+      if(['.txt','.md','.csv'].includes(ext)){
+        text=await f.text();
+      }else if(['.html','.htm'].includes(ext)){
+        const t=document.createElement('div');t.innerHTML=await f.text();text=t.textContent||'';
+      }else if(ext==='.pptx'){
+        text=await convertPptx(f);
+      }else if(ext==='.docx'){
+        text=await convertDocx(f);
+      }else if(ext==='.pdf'){
+        text=await convertPdf(f);
+      }else{fail++;errors.push(f.name+' (nem támogatott formátum)');continue}
+      if(!text||text.trim().length<10){fail++;errors.push(f.name+' (nem nyerhető ki szöveg)');continue}
+      text=text.replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+      const newName=f.name.replace(/\.[^.]+$/,'')+'_AI.txt';
+      await saveDoc(newName,subject,grade,topic,new Blob(['\ufeff'+text],{type:'text/plain;charset=utf-8'}));
+      ok++;
+    }catch(e){fail++;errors.push(f.name+' ('+(e.message||'hiba')+')')}
+  }
+  await load();renderLibrary();
+  $('convResult').textContent=ok+' fájl konvertálva és elmentve UTF-8 .txt-ként.'+(fail?' Kihagyva: '+errors.join('; '):'');
+  notify('Konvertálás kész (UTF-8).');
+}
+async function exportDb(){
+  await load();const out=[];
+  for(const d of docs){
+    const buf=await d.blob.arrayBuffer();const bytes=new Uint8Array(buf);let b64='';
+    for(let i=0;i<bytes.length;i+=0x8000)b64+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+    out.push({name:d.name,subject:d.subject,grade:d.grade,topic:d.topic,created:d.created,data:btoa(b64)});
+  }
+  const blob=new Blob([JSON.stringify(out)],{type:'application/json;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='KTT_dokumentumtar_backup.json';a.click();
+  notify('Dokumentumtár elmentve.');
+}
+$('importFile').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const items=JSON.parse(await f.text());
+    for(const it of items){
+      const bin=atob(it.data);const bytes=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+      await saveDoc(it.name,it.subject,it.grade,it.topic,new Blob([bytes],{type:'application/octet-stream'}));
+    }
+    await load();renderLibrary();notify(items.length+' dokumentum visszatöltve.');
+  }catch(err){notify('A visszatöltés nem sikerült.')}
+  e.target.value='';
+};
+async function init(){try{await load();renderLibrary()}catch(e){notify('A helyi tárhely nem érhető el.')}}
+init();
+</script></body></html>
